@@ -15,6 +15,10 @@ codebrief scans your project directory, detects your tech stack, and generates s
 | `CONTEXT.md`                      | Full project context: stack, scripts, folder tree, your architecture notes |
 | `.cursor/rules/project.mdc`       | Auto-loaded by Cursor for every chat in this project                       |
 | `.github/copilot-instructions.md` | Auto-loaded by GitHub Copilot (opt-in via `--vscode`)                      |
+| `CLAUDE.md` / `AGENTS.md` / more  | Short rules for Claude Code, Gemini CLI, Windsurf, Cline (opt-in)          |
+
+**New in v1.2 — Config, more assistants, live models:**  
+Optional `.codebrief.json` for project defaults, `--for claude,agents` (and `gemini` / `windsurf` / `cline`) for extra AI-tool files, and `--models` that fetches the live provider list (falls back to the built-in catalog).
 
 **New in v1.1 — AI Enhancement (`--ai`):**  
 Add a single flag to have an AI model read your actual source files and rewrite `CONTEXT.md` with deep, project-specific architecture notes, inferred patterns, and AI rules. Uses [Groq](https://console.groq.com) by default — free, no credit card required.
@@ -60,13 +64,14 @@ codebrief [options]
 | `--depth <n>`      | Max folder depth to scan                                                         | `4`              |
 | `--no-cursor`      | Skip `.cursor/rules/project.mdc` generation                                      | cursor on        |
 | `--vscode`         | Also generate `.github/copilot-instructions.md`                                  | off              |
+| `--for <ids>`      | Extra assistant files: `claude,agents,gemini,windsurf,cline` or `all`            | —                |
 | `--output <dir>`   | Write output files to a different directory                                      | cwd              |
 | `--update`         | Re-generate but **preserve** your Architecture Notes & Never Do                  | —                |
 | `--init`           | Interactively fill in Architecture Notes & Never Do after generation             | —                |
 | `--ai`             | Use AI to generate a deeply detailed `CONTEXT.md`                                | off              |
 | `--provider <p>`   | AI provider: `groq` (default), `openai`, `anthropic`, `gemini`, `grok`, `ollama` | `groq`           |
 | `--model <m>`      | Override the default model for the chosen provider                               | provider default |
-| `--models`         | List all available models for the chosen `--provider`                            | —                |
+| `--models`         | List models for `--provider` (live API, falls back to built-in list)             | —                |
 | `--version` / `-v` | Print version                                                                    | —                |
 | `--help` / `-h`    | Show help                                                                        | —                |
 
@@ -162,7 +167,7 @@ codebrief --ai
 
 ### Browsing Available Models
 
-Use `--models` to see all available models for any provider before running `--ai`:
+Use `--models` to see all available models for any provider before running `--ai`. If an API key is set (or Ollama is running), codebrief fetches the **live** list from the provider. If the request fails or no key is set, it falls back to the built-in list in `src/models.js`. `--ai` still uses the pinned default unless you pass `--model` or set it in `.codebrief.json`.
 
 ```bash
 # List all models for a provider
@@ -187,7 +192,7 @@ Example output:
   Usage: codebrief --ai --provider groq --model <model>
 ```
 
-All available models are maintained in `src/models.js` — update that file when new models release or old ones are deprecated.
+Pinned `--ai` defaults still live in `src/models.js`. Use `--models` to see what the provider currently offers.
 
 ### Examples
 
@@ -216,6 +221,10 @@ codebrief --ai --update
 
 # AI + also generate Copilot instructions
 codebrief --ai --vscode
+
+# Extra assistant files (Claude Code, AGENTS.md, …)
+codebrief --for claude,agents
+codebrief --for all
 ```
 
 > If no API key is found, codebrief prints a friendly setup guide and falls back to the standard `CONTEXT.md` — the tool always delivers value regardless.
@@ -283,6 +292,40 @@ codebrief --vscode
 ```bash
 codebrief --no-cursor
 ```
+
+### Add files for other AI coding tools
+
+```bash
+codebrief --for claude,agents
+codebrief --for gemini,windsurf,cline
+codebrief --for all
+```
+
+| `--for` id | File |
+| --- | --- |
+| `claude` | `CLAUDE.md` |
+| `agents` | `AGENTS.md` |
+| `gemini` | `GEMINI.md` |
+| `windsurf` | `.windsurf/rules/project.md` |
+| `cline` | `.clinerules` |
+| `vscode` | `.github/copilot-instructions.md` |
+
+These files stay short (stack, conventions, Never Do) and point at `CONTEXT.md` for the full picture.
+
+### Persist defaults with `.codebrief.json`
+
+Put this in the project root. CLI flags always win. Do **not** put API keys here.
+
+```json
+{
+  "depth": 4,
+  "ai": { "provider": "groq" },
+  "outputs": ["context", "cursor", "claude", "agents"],
+  "customOutputs": [{ "path": ".rulerules", "from": "agents" }]
+}
+```
+
+`"ai": true` or `"ai": { "enabled": true }` runs enhancement without passing `--ai`. `"ai": { "provider": "groq" }` only sets the default for when you do pass `--ai`.
 
 ### Scan a shallower tree (large or deep projects)
 
@@ -422,14 +465,16 @@ Now help me with: ...
 codebrief/
   src/
     index.js      ← CLI entry point, argument parsing, orchestration
+    config.js     ← .codebrief.json loader + output / flag merge
     scanner.js    ← Directory walker (respects .gitignore + .codebriefignore)
     analyzer.js   ← Stack detection: 10 languages, 50+ frameworks/tools
     generator.js  ← Markdown/MDC generators + section parser for --update
     ai.js         ← AI enhancement: file sampling, prompt builder, 6 providers
-    models.js     ← All provider model lists — edit here to update/add models
+    models.js     ← Static defaults + live --models fetch
+  test/
+    test.js
   package.json
   README.md
-  ROADMAP.md
 ```
 
 ---

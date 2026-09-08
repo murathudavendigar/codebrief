@@ -7,9 +7,9 @@ const path = require("path");
 const { scanDirectory } = require("./scanner");
 const { analyzeProject } = require("./analyzer");
 const {
+  OUTPUT_PRESETS,
   generateContextMd,
-  generateCursorRule,
-  generateVSCodeInstructions,
+  generateOutputContent,
   parseExistingContext,
 } = require("./generator");
 const { enhanceWithAI } = require("./ai");
@@ -17,7 +17,9 @@ const {
   getAvailableModels,
   getDefaultModel,
   getAllProviders,
+  fetchLiveModels,
 } = require("./models");
+const { loadProjectConfig, resolveOutputs, resolveRunOptions } = require("./config");
 
 // ── Load env files (no external deps) ────────────────────────
 // Reads KEY=VALUE lines from a file and sets missing process.env vars
@@ -67,15 +69,20 @@ if (hasFlag("--help") || hasFlag("-h")) {
     --depth <n>       Max folder depth to scan (default: 4)
     --no-cursor       Skip generating .cursor/rules/project.mdc
     --vscode          Also generate .github/copilot-instructions.md
+    --for <ids>       Extra assistant files: claude,agents,gemini,windsurf,cline,vscode,all
     --output <dir>    Output directory (default: current directory)
     --update          Re-generate but preserve your Architecture Notes & Never Do sections
     --init            Interactively fill in Architecture Notes & Never Do after generation
     --ai              Use AI to generate a deeply detailed CONTEXT.md (requires API key)
     --provider <p>    AI provider: groq (default, free), openai, anthropic, gemini, grok, ollama
     --model <m>       Override the default model for the chosen provider
-    --models          List all available models for the chosen provider (use with --provider)
+    --models          List models for --provider (live API, falls back to built-in list)
     --help            Show this help message
     --version         Show version
+
+  Config:
+    Optional .codebrief.json in the project root sets depth, ai provider/model, and outputs.
+    CLI flags always override config. Secrets stay in ~/.codebrief, .env, or .env.local.
 
   AI environment variables:
     GROQ_API_KEY        Required for --provider groq (FREE at console.groq.com)
@@ -95,6 +102,8 @@ if (hasFlag("--help") || hasFlag("-h")) {
     node src/index.js --ai --provider groq
     node src/index.js --ai --provider anthropic
     node src/index.js --ai --provider ollama --model mistral
+    node src/index.js --for claude,agents
+    node src/index.js --for all
   `);
   process.exit(0);
 }
@@ -105,43 +114,6 @@ if (hasFlag("--version") || hasFlag("-v")) {
   process.exit(0);
 }
 
-if (hasFlag("--models")) {
-  const provider = getFlagValue("--provider", null);
-  if (!provider) {
-    console.log("\n  Usage: codebrief --models --provider <name>\n");
-    console.log(
-      "  Available providers: " + getAllProviders().join(", ") + "\n",
-    );
-  } else {
-    const list = getAvailableModels(provider);
-    if (list.length === 0) {
-      console.log(
-        `\n  Unknown provider "${provider}". Available: ${getAllProviders().join(", ")}\n`,
-      );
-    } else {
-      const def = getDefaultModel(provider);
-      console.log(`\n  Models for ${provider}:\n`);
-      list.forEach((m) => {
-        const tag = m === def ? " (default)" : "";
-        console.log(`    ${m}${tag}`);
-      });
-      console.log(
-        `\n  Usage: codebrief --ai --provider ${provider} --model <model>\n`,
-      );
-    }
-  }
-  process.exit(0);
-}
-
-const maxDepth = parseInt(getFlagValue("--depth", "4"), 10);
-const skipCursor = hasFlag("--no-cursor");
-const includeVSCode = hasFlag("--vscode");
-const updateMode = hasFlag("--update");
-const initMode = hasFlag("--init");
-const aiMode = hasFlag("--ai");
-const aiProvider = getFlagValue("--provider", "groq");
-const aiModel = getFlagValue("--model", null);
-const outputDir = getFlagValue("--output", process.cwd());
 const rootDir = process.cwd();
 
 // ── Simple terminal output helpers ───────────────────────────
@@ -194,6 +166,51 @@ function stopSpinner(successMsg) {
     spinnerInterval = null;
   }
   process.stdout.write(`\r${green("✔")} ${successMsg}                    \n`);
+}
+
+function writeGeneratedFile(outputDir, relativePath, content) {
+  const full = path.join(outputDir, relativePath);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content, "utf-8");
+  return full;
+}
+
+async function listModels() {
+  const provider = getFlagValue("--provider", null);
+  if (!provider) {
+    print("\n  Usage: codebrief --models --provider <name>\n");
+    print("  Available providers: " + getAllProviders().join(", ") + "\n");
+    return;
+  }
+
+  const knownProviders = getAllProviders();
+  if (!knownProviders.includes(provider.toLowerCase())) {
+    print(
+      `\n  Unknown provider "${provider}". Available: ${knownProviders.join(", ")}\n`,
+    );
+    return;
+  }
+
+  const result = await fetchLiveModels(provider);
+  const def = getDefaultModel(provider);
+  const sourceNote =
+    result.source === "live" ? " (live)" : " (built-in list)";
+
+  if (result.error && result.source === "static") {
+    print(
+      `\n  ${c.yellow}⚠${c.reset}  Live models unavailable: ${result.error}`,
+    );
+    print("     Showing built-in list instead.");
+  }
+
+  print(`\n  Models for ${provider}${sourceNote}:\n`);
+  result.models.forEach((m) => {
+    const tag = m === def ? " (default)" : "";
+    print(`    ${m}${tag}`);
+  });
+  print(
+    `\n  Usage: codebrief --ai --provider ${provider} --model <model>\n`,
+  );
 }
 
 // ── Interactive init prompts ──────────────────────────────────
@@ -276,9 +293,48 @@ async function runInitPrompts(contextPath) {
 
 // ── Main ──────────────────────────────────────────────────────
 async function main() {
+  if (hasFlag("--models")) {
+    await listModels();
+    return;
+  }
+
+  const projectConfig = loadProjectConfig(rootDir).value;
+  const run = resolveRunOptions({
+    config: projectConfig,
+    flags: {
+      depth: getFlagValue("--depth", null),
+      ai: hasFlag("--ai"),
+      provider: getFlagValue("--provider", null),
+      model: getFlagValue("--model", null),
+      output: getFlagValue("--output", null),
+    },
+  });
+
+  const skipCursor = hasFlag("--no-cursor");
+  const includeVSCode = hasFlag("--vscode");
+  const updateMode = hasFlag("--update");
+  const initMode = hasFlag("--init");
+  const { ids, custom, warnings } = resolveOutputs({
+    config: projectConfig,
+    forValue: getFlagValue("--for", null),
+    noCursor: skipCursor,
+    vscode: includeVSCode,
+  });
+
+  const maxDepth = run.depth;
+  const aiMode = run.ai;
+  const aiProvider = run.provider;
+  const aiModel = run.model;
+  const outputDir = run.outputDir;
+
   print("");
   print(bold(cyan("⚡ codebrief") + " — AI Context Generator"));
   print("");
+
+  for (const w of warnings) {
+    print(`${c.yellow}⚠${c.reset}  ${w}`);
+  }
+  if (warnings.length) print("");
 
   // Step 1: Scan
   startSpinner("Scanning project...");
@@ -290,12 +346,12 @@ async function main() {
     `${fileTree.length} files · ${analysis.stack.join(", ") || "unknown stack"}`,
   );
 
-  // Step 3: Generate files
-  startSpinner("Generating context files...");
+  // Step 3: Write CONTEXT.md first
+  startSpinner("Generating CONTEXT.md...");
 
   const filesCreated = [];
+  fs.mkdirSync(outputDir, { recursive: true });
 
-  // Always write CONTEXT.md
   const contextPath = path.join(outputDir, "CONTEXT.md");
   const preserved = updateMode ? parseExistingContext(contextPath) : null;
   if (updateMode && preserved) {
@@ -306,29 +362,7 @@ async function main() {
   const contextMd = generateContextMd(analysis, fileTree, preserved);
   fs.writeFileSync(contextPath, contextMd, "utf-8");
   filesCreated.push({ label: "CONTEXT.md", path: contextPath });
-
-  // Write Cursor rules unless --no-cursor
-  if (!skipCursor) {
-    const cursorDir = path.join(outputDir, ".cursor", "rules");
-    fs.mkdirSync(cursorDir, { recursive: true });
-    const cursorPath = path.join(cursorDir, "project.mdc");
-    fs.writeFileSync(cursorPath, generateCursorRule(analysis), "utf-8");
-    filesCreated.push({ label: ".cursor/rules/project.mdc", path: cursorPath });
-  }
-
-  // Write VS Code / Copilot instructions if requested
-  if (includeVSCode) {
-    const ghDir = path.join(outputDir, ".github");
-    fs.mkdirSync(ghDir, { recursive: true });
-    const vscodePath = path.join(ghDir, "copilot-instructions.md");
-    fs.writeFileSync(vscodePath, generateVSCodeInstructions(analysis), "utf-8");
-    filesCreated.push({
-      label: ".github/copilot-instructions.md",
-      path: vscodePath,
-    });
-  }
-
-  stopSpinner("Files generated successfully!");
+  stopSpinner("CONTEXT.md written");
 
   // ── AI Enhancement ────────────────────────────────────────
   if (aiMode) {
@@ -336,7 +370,6 @@ async function main() {
     const providerLabel =
       aiProvider.charAt(0).toUpperCase() + aiProvider.slice(1);
 
-    // Validate --model against known list and warn if unrecognised
     if (aiModel) {
       const known = getAvailableModels(aiProvider);
       if (known.length > 0 && !known.includes(aiModel)) {
@@ -427,6 +460,48 @@ async function main() {
     }
   }
 
+  // Step 4: Remaining assistant files (after AI so they pick up notes)
+  const notes = parseExistingContext(contextPath);
+  const otherIds = ids.filter((id) => id !== "context");
+  const extraCount = otherIds.length + custom.length;
+
+  if (extraCount > 0) {
+    startSpinner("Writing assistant files...");
+    const writeErrors = [];
+    function tryWrite(relativePath, content) {
+      try {
+        const full = writeGeneratedFile(outputDir, relativePath, content);
+        filesCreated.push({ label: relativePath, path: full });
+      } catch (err) {
+        writeErrors.push(`${relativePath} (${err.message})`);
+      }
+    }
+    for (const id of otherIds) {
+      const preset = OUTPUT_PRESETS[id];
+      if (!preset) continue;
+      const content = generateOutputContent(id, {
+        analysis,
+        fileTree,
+        preserved: notes,
+      });
+      if (!content) continue;
+      tryWrite(preset.relativePath, content);
+    }
+    for (const item of custom) {
+      const content = generateOutputContent(item.from, {
+        analysis,
+        fileTree,
+        preserved: notes,
+      });
+      if (!content) continue;
+      tryWrite(item.path, content);
+    }
+    stopSpinner("Files generated successfully!");
+    for (const err of writeErrors) {
+      print(`${c.yellow}⚠${c.reset}  Could not write ${err}`);
+    }
+  }
+
   // ── Summary ───────────────────────────────────────────────
   print("");
   filesCreated.forEach((f) => print(`  ${green("✔")} ${bold(f.label)}`));
@@ -434,6 +509,11 @@ async function main() {
   if (!aiMode) {
     print("");
     print(dim(`  Tip: use ${cyan("--ai")} for an AI-enhanced CONTEXT.md.`));
+    print(
+      dim(
+        `  Tip: use ${cyan("--for claude,agents")} or a .codebrief.json to add assistant files.`,
+      ),
+    );
   }
   print("");
 
