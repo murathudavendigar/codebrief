@@ -17,7 +17,7 @@ codebrief scans your project directory, detects your tech stack, and generates s
 | `.github/copilot-instructions.md` | Auto-loaded by GitHub Copilot (opt-in via `--vscode`)                      |
 | `CLAUDE.md` / `AGENTS.md` / more  | Short rules for Claude Code, Gemini CLI, Windsurf, Cline (opt-in)          |
 
-**New in v1.2 — Config, more assistants, live models:**  
+**New in v1.2.1 — Config, more assistants, live models:**  
 Optional `.codebrief.json` for project defaults, `--for claude,agents` (and `gemini` / `windsurf` / `cline`) for extra AI-tool files, and `--models` that fetches the live provider list (falls back to the built-in catalog).
 
 **New in v1.1 — AI Enhancement (`--ai`):**  
