@@ -270,7 +270,7 @@ test("parse Ollama tags payload", () => {
 });
 
 test("groq default still comes from static catalog", () => {
-  assert.strictEqual(getDefaultModel("groq"), "llama-3.3-70b-versatile");
+  assert.strictEqual(getDefaultModel("groq"), "openai/gpt-oss-120b");
 });
 
 test("empty or invalid payload returns []", () => {

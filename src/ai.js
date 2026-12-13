@@ -43,7 +43,12 @@ const IMPORTANT_PATTERNS = [
   "services/*",
 ];
 
-function sampleSourceFiles(rootDir, fileTree, charBudget = 32000) {
+function sampleSourceFiles(
+  rootDir,
+  fileTree,
+  charBudget = 32000,
+  maxPerFile = Infinity,
+) {
   const samples = [];
   let budget = charBudget;
 
@@ -61,7 +66,7 @@ function sampleSourceFiles(rootDir, fileTree, charBudget = 32000) {
     const full = path.join(rootDir, pattern);
     if (fs.existsSync(full)) {
       try {
-        const content = smartRead(full, 6000);
+        const content = smartRead(full, Math.min(6000, maxPerFile));
         samples.push({ file: pattern, content });
         budget -= content.length;
         if (budget <= 0) break;
@@ -99,7 +104,7 @@ function sampleSourceFiles(rootDir, fileTree, charBudget = 32000) {
     if (samples.some((s) => full.endsWith(s.file))) continue;
 
     try {
-      const content = smartRead(full, 4000);
+      const content = smartRead(full, Math.min(4000, maxPerFile));
       samples.push({
         file: entry.path || entry.name,
         content,
@@ -392,7 +397,9 @@ async function callGroq(prompt, model) {
       model,
       messages,
       temperature: 0.2,
-      max_tokens: 8192,
+      max_tokens: 3500,
+      // keep reasoning short so it does not eat the output budget
+      ...(model.startsWith("openai/gpt-oss") && { reasoning_effort: "low" }),
     },
   );
   return res.choices?.[0]?.message?.content || "";
@@ -459,7 +466,7 @@ async function callAnthropic(prompt, model) {
     },
     body,
   );
-  return res.content?.[0]?.text || "";
+  return (res.content || []).map((b) => b.text || "").join("");
 }
 
 async function callGemini(prompt, model) {
@@ -485,7 +492,8 @@ async function callGemini(prompt, model) {
       generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
     },
   );
-  return res.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  const parts = res.candidates?.[0]?.content?.parts || [];
+  return parts.map((p) => (p.thought ? "" : p.text || "")).join("");
 }
 
 async function callGrok(prompt, model) {
@@ -578,7 +586,11 @@ async function callOllama(prompt, model) {
 async function enhanceWithAI(analysis, fileTree, rootDir, options = {}) {
   const { provider = "openai", model } = options;
 
-  const fileSamples = sampleSourceFiles(rootDir, fileTree);
+  // Groq's free tier allows 8k tokens per minute, so send it a much smaller sample
+  const fileSamples =
+    provider.toLowerCase() === "groq"
+      ? sampleSourceFiles(rootDir, fileTree, 9000, 1200)
+      : sampleSourceFiles(rootDir, fileTree);
   const envVars = extractEnvVars(rootDir, fileTree);
   const fileExports = extractExports(rootDir, fileTree);
   const prompt = buildPrompt(

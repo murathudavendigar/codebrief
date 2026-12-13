@@ -154,10 +154,10 @@ codebrief --ai
 
 | Provider   | Flag                   | Env Variable        | Cost       | Default Model             |
 | ---------- | ---------------------- | ------------------- | ---------- | ------------------------- |
-| **Groq**   | `--provider groq`      | `GROQ_API_KEY`      | Free tier  | `llama-3.3-70b-versatile` |
-| **Gemini** | `--provider gemini`    | `GEMINI_API_KEY`    | Free tier  | `gemini-2.5-flash`        |
+| **Groq**   | `--provider groq`      | `GROQ_API_KEY`      | Free tier  | `openai/gpt-oss-120b`     |
+| **Gemini** | `--provider gemini`    | `GEMINI_API_KEY`    | Free tier  | `gemini-3.8-flash`        |
 | OpenAI     | `--provider openai`    | `OPENAI_API_KEY`    | Paid       | `gpt-4o`                  |
-| Anthropic  | `--provider anthropic` | `ANTHROPIC_API_KEY` | Paid       | `claude-sonnet-4-5`       |
+| Anthropic  | `--provider anthropic` | `ANTHROPIC_API_KEY` | Paid       | `claude-sonnet-5-5`       |
 | Grok (xAI) | `--provider grok`      | `XAI_API_KEY`       | Paid       | `grok-4-fast`             |
 | Ollama     | `--provider ollama`    | *(none)*            | Free/local | `llama3.3`                |
 
@@ -184,10 +184,9 @@ Example output:
 ```
   Models for groq:
 
-    meta-llama/llama-4-maverick-17b-128e-instruct
-    llama-3.3-70b-versatile (default)
-    llama-3.1-8b-instant
-    compound-beta
+    openai/gpt-oss-120b (default)
+    openai/gpt-oss-20b
+    qwen/qwen3.8-27b
 
   Usage: codebrief --ai --provider groq --model <model>
 ```
@@ -209,8 +208,8 @@ codebrief --ai --provider anthropic
 codebrief --ai --provider grok
 
 # Use a specific model (see codebrief --models --provider <name>)
-codebrief --ai --provider groq --model llama-3.1-8b-instant
-codebrief --ai --provider gemini --model gemini-1.5-pro
+codebrief --ai --provider groq --model openai/gpt-oss-20b
+codebrief --ai --provider gemini --model gemini-2.5-pro
 
 # Fully local, no API key (needs Ollama running)
 codebrief --ai --provider ollama

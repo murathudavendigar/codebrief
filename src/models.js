@@ -5,23 +5,22 @@ const http = require("http");
 
 const MODELS = {
   groq: {
-    default: "llama-3.3-70b-versatile",
+    default: "openai/gpt-oss-120b",
     available: [
-      "meta-llama/llama-4-maverick-17b-128e-instruct",
-      "meta-llama/llama-4-scout-17b-16e-instruct",
-      "llama-3.3-70b-versatile",
-      "llama-3.1-8b-instant",
-      "compound-beta",
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+      "qwen/qwen3.8-27b",
     ],
   },
 
   gemini: {
-    default: "gemini-2.5-flash",
+    default: "gemini-3.8-flash",
     available: [
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-pro-preview",
       "gemini-2.5-pro",
       "gemini-2.5-flash",
-      "gemini-2.0-flash",
-      "gemini-2.0-flash-lite",
     ],
   },
 
@@ -31,11 +30,12 @@ const MODELS = {
   },
 
   anthropic: {
-    default: "claude-sonnet-4-5",
+    default: "claude-sonnet-5-5",
     available: [
-      "claude-opus-4-5",
-      "claude-sonnet-4-5",
-      "claude-haiku-4-5-20251001",
+      "claude-fable-5-2",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
     ],
   },
 
