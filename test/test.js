@@ -278,5 +278,91 @@ test("empty or invalid payload returns []", () => {
   assert.deepStrictEqual(parseProviderModels("openai", {}), []);
 });
 
+// ── git snapshot, token estimate, --json ────────────────────────
+const { execFileSync } = require("child_process");
+const { getGitInfo, formatGitSection } = require("../src/git");
+const { estimateTokens, formatTokenSummary } = require("../src/tokens");
+
+function tmpRepo() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codebrief-git-"));
+  const run = (...a) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
+  run("init", "-q", "-b", "trunk");
+  run("config", "user.email", "t@example.com");
+  run("config", "user.name", "Tester");
+  fs.writeFileSync(path.join(dir, "a.txt"), "a");
+  run("add", "a.txt");
+  run("commit", "-q", "-m", "first commit");
+  return dir;
+}
+
+test("getGitInfo returns null outside a repository", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codebrief-nogit-"));
+  assert.strictEqual(getGitInfo(dir), null);
+});
+
+test("getGitInfo reads branch, last commit and clean state", () => {
+  const dir = tmpRepo();
+  const info = getGitInfo(dir);
+  assert.strictEqual(info.branch, "trunk");
+  assert.strictEqual(info.lastCommit.subject, "first commit");
+  assert.strictEqual(info.lastCommit.author, "Tester");
+  assert.strictEqual(info.dirty, false);
+});
+
+test("getGitInfo counts uncommitted changes", () => {
+  const dir = tmpRepo();
+  fs.writeFileSync(path.join(dir, "a.txt"), "changed");
+  fs.writeFileSync(path.join(dir, "b.txt"), "new");
+  const info = getGitInfo(dir);
+  assert.strictEqual(info.dirty, true);
+  assert.strictEqual(info.changedFiles, 2);
+  assert.ok(formatGitSection(info).includes("dirty (2 changed files)"));
+});
+
+test("formatGitSection is empty without git info", () => {
+  assert.strictEqual(formatGitSection(null), "");
+});
+
+test("estimateTokens uses ~4 chars per token", () => {
+  assert.strictEqual(estimateTokens(""), 0);
+  assert.strictEqual(estimateTokens("abcd"), 1);
+  assert.strictEqual(estimateTokens("abcde"), 2);
+});
+
+test("formatTokenSummary warns when a file is large", () => {
+  assert.ok(!formatTokenSummary(500).includes("consider trimming"));
+  assert.ok(formatTokenSummary(9000).includes("consider trimming"));
+});
+
+test("--json prints parseable analysis and writes no files", () => {
+  const dir = tmpRepo();
+  fs.writeFileSync(
+    path.join(dir, "package.json"),
+    JSON.stringify({ name: "demo", dependencies: { react: "^18.0.0" } }),
+  );
+  const out = execFileSync(
+    process.execPath,
+    [path.join(__dirname, "..", "src", "index.js"), "--json"],
+    { cwd: dir, encoding: "utf-8" },
+  );
+  const data = JSON.parse(out);
+  assert.strictEqual(data.name, "demo");
+  assert.strictEqual(data.git.branch, "trunk");
+  assert.ok(Array.isArray(data.stack));
+  assert.ok(!fs.existsSync(path.join(dir, "CONTEXT.md")));
+});
+
+test("--git adds a Git Snapshot section to CONTEXT.md", () => {
+  const dir = tmpRepo();
+  execFileSync(
+    process.execPath,
+    [path.join(__dirname, "..", "src", "index.js"), "--git", "--no-cursor"],
+    { cwd: dir, stdio: "ignore" },
+  );
+  const md = fs.readFileSync(path.join(dir, "CONTEXT.md"), "utf-8");
+  assert.ok(md.includes("## 🌿 Git Snapshot"));
+  assert.ok(md.includes("first commit"));
+});
+
 console.log(`\n  ${passed} passed, ${failed} failed\n`);
 process.exit(failed === 0 ? 0 : 1);

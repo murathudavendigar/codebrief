@@ -13,6 +13,8 @@ const {
   parseExistingContext,
 } = require("./generator");
 const { enhanceWithAI } = require("./ai");
+const { getGitInfo, formatGitSection } = require("./git");
+const { estimateTokens, formatTokenSummary } = require("./tokens");
 const {
   getAvailableModels,
   getDefaultModel,
@@ -77,6 +79,8 @@ if (hasFlag("--help") || hasFlag("-h")) {
     --provider <p>    AI provider: groq (default, free), openai, anthropic, gemini, grok, ollama
     --model <m>       Override the default model for the chosen provider
     --models          List models for --provider (live API, falls back to built-in list)
+    --git             Add a Git snapshot (branch, last commit, dirty state) to CONTEXT.md
+    --json            Print the detected analysis as JSON to stdout and write nothing
     --help            Show this help message
     --version         Show version
 
@@ -98,6 +102,8 @@ if (hasFlag("--help") || hasFlag("-h")) {
     node src/index.js --vscode --no-cursor
     node src/index.js --update
     node src/index.js --init
+    node src/index.js --git
+    node src/index.js --json | jq .stack
     node src/index.js --ai
     node src/index.js --ai --provider groq
     node src/index.js --ai --provider anthropic
@@ -298,6 +304,18 @@ async function main() {
     return;
   }
 
+  if (hasFlag("--json")) {
+    const depth = Number(getFlagValue("--depth", "4")) || 4;
+    const tree = scanDirectory(rootDir, depth);
+    const result = {
+      ...analyzeProject(rootDir),
+      fileCount: tree.length,
+      git: getGitInfo(rootDir),
+    };
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    return;
+  }
+
   const projectConfig = loadProjectConfig(rootDir).value;
   const run = resolveRunOptions({
     config: projectConfig,
@@ -359,7 +377,13 @@ async function main() {
       `\r${cyan("↺")} Preserving your Architecture Notes and Never Do sections...\n`,
     );
   }
-  const contextMd = generateContextMd(analysis, fileTree, preserved);
+  const gitInfo = hasFlag("--git") ? getGitInfo(rootDir) : null;
+  if (hasFlag("--git") && !gitInfo) {
+    print(`${c.yellow}⚠${c.reset}  --git: not a git repository, skipping snapshot.`);
+  }
+  const contextMd = generateContextMd(analysis, fileTree, preserved, {
+    gitSection: formatGitSection(gitInfo),
+  });
   fs.writeFileSync(contextPath, contextMd, "utf-8");
   filesCreated.push({ label: "CONTEXT.md", path: contextPath });
   stopSpinner("CONTEXT.md written");
@@ -505,6 +529,14 @@ async function main() {
   // ── Summary ───────────────────────────────────────────────
   print("");
   filesCreated.forEach((f) => print(`  ${green("✔")} ${bold(f.label)}`));
+
+  try {
+    const tokens = estimateTokens(fs.readFileSync(contextPath, "utf-8"));
+    print("");
+    print(dim(`  CONTEXT.md: ${formatTokenSummary(tokens)}`));
+  } catch {
+    /* ignore: the estimate is informational */
+  }
 
   if (!aiMode) {
     print("");

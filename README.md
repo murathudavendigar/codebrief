@@ -72,10 +72,22 @@ codebrief [options]
 | `--provider <p>`   | AI provider: `groq` (default), `openai`, `anthropic`, `gemini`, `grok`, `ollama` | `groq`           |
 | `--model <m>`      | Override the default model for the chosen provider                               | provider default |
 | `--models`         | List models for `--provider` (live API, falls back to built-in list)             | —                |
+| `--git`            | Add a Git snapshot (branch, last commit, dirty state) to `CONTEXT.md`            | off              |
+| `--json`           | Print the detected analysis as JSON to stdout, write no files                    | off              |
 | `--version` / `-v` | Print version                                                                    | —                |
 | `--help` / `-h`    | Show help                                                                        | —                |
 
 ---
+
+### Scripting with `--json`
+
+`codebrief --json` prints the analysis (stack, scripts, conventions, git state) to stdout so CI scripts and other tools can use it without parsing Markdown:
+
+```bash
+codebrief --json | jq -r '.stack[]'
+```
+
+After every run codebrief also prints a rough token estimate for `CONTEXT.md` so you can see how much of a context window it uses.
 
 ## AI Enhancement (`--ai`)
 

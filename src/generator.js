@@ -44,7 +44,7 @@ function buildTreeString(fileTree) {
   return lines.join("\n");
 }
 
-function generateContextMd(analysis, fileTree, preserved = null) {
+function generateContextMd(analysis, fileTree, preserved = null, extras = {}) {
   const treeString = buildTreeString(fileTree);
   const now = new Date().toISOString().split("T")[0];
 
@@ -135,6 +135,7 @@ ${scriptLines}
 ${treeString}
 \`\`\`
 
+${extras.gitSection || ""}
 ## 🏗️ Architecture Notes
 ${archSection}
 
